@@ -1,0 +1,54 @@
+{
+  "name": "ComputeEcon: Weekly GPU vs. API Break-Even Slack Alert",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "weeks", "triggerAtDay": [1], "triggerAtHour": 9 }]
+        }
+      },
+      "id": "weekly-cron",
+      "name": "Every Monday 9AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 260]
+    },
+    {
+      "parameters": {
+        "operation": "optimizeDeployment",
+        "modelId": "deepseek-v3",
+        "quantization": "fp8",
+        "promptTokens": 3000,
+        "outputTokens": 800,
+        "dailyRequests": 35000,
+        "peakConcurrency": 12,
+        "mlopsOverhead": 1500
+      },
+      "id": "computeecon-check",
+      "name": "Check Live GPU & API Prices",
+      "type": "n8n-nodes-computeecon.computeEcon",
+      "typeVersion": 1,
+      "position": [480, 260]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nconst best = d.ranked_options?.[0];\nreturn [{\n  json: {\n    slack_text: `*Weekly ComputeEcon FinOps Check (${d.model_id})*\\n• Winner: *${d.breakeven?.current_winner}* (saves $${d.breakeven?.monthly_savings_usd}/mo)\\n• Top Option: ${best?.label} — *$${best?.monthly_cost_usd}/mo*\\n• ${d.breakeven?.explanation}\\n• Live Lab: https://computeecon.com/?model=${encodeURIComponent(d.model_id)}`\n  }\n}];"
+      },
+      "id": "format-slack",
+      "name": "Format Slack Alert Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [740, 260]
+    }
+  ],
+  "connections": {
+    "Every Monday 9AM": {
+      "main": [[{ "node": "Check Live GPU & API Prices", "type": "main", "index": 0 }]]
+    },
+    "Check Live GPU & API Prices": {
+      "main": [[{ "node": "Format Slack Alert Payload", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" }
+}

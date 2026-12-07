@@ -1,0 +1,55 @@
+{
+  "name": "ComputeEcon: AI Agency Auto-Quote Generator",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ai-infra-quote",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Client Intake Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 260]
+    },
+    {
+      "parameters": {
+        "operation": "optimizeDeployment",
+        "modelId": "={{ $json.body.model_id || 'llama-3.3-70b' }}",
+        "quantization": "={{ $json.body.quantization || 'fp8' }}",
+        "promptTokens": "={{ Number($json.body.prompt_tokens || 2000) }}",
+        "outputTokens": "={{ Number($json.body.output_tokens || 500) }}",
+        "dailyRequests": "={{ Number($json.body.daily_requests || 25000) }}",
+        "peakConcurrency": "={{ Number($json.body.peak_concurrency || 8) }}",
+        "mlopsOverhead": "={{ Number($json.body.mlops_overhead_monthly_usd || 1500) }}"
+      },
+      "id": "computeecon-opt",
+      "name": "ComputeEcon Optimizer",
+      "type": "n8n-nodes-computeecon.computeEcon",
+      "typeVersion": 1,
+      "position": [480, 260]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nconst best = d.ranked_options?.[0];\nreturn [{\n  json: {\n    summary: d.breakeven?.explanation,\n    winner: d.breakeven?.current_winner,\n    monthly_savings_usd: d.breakeven?.monthly_savings_usd,\n    recommended_deployment: best?.label,\n    estimated_monthly_cost_usd: best?.monthly_cost_usd,\n    simulator_url: `https://computeecon.com/?model=${encodeURIComponent(d.model_id)}`\n  }\n}];"
+      },
+      "id": "format-quote",
+      "name": "Format Client Proposal",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [740, 260]
+    }
+  ],
+  "connections": {
+    "Client Intake Webhook": {
+      "main": [[{ "node": "ComputeEcon Optimizer", "type": "main", "index": 0 }]]
+    },
+    "ComputeEcon Optimizer": {
+      "main": [[{ "node": "Format Client Proposal", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" }
+}
