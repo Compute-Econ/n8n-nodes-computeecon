@@ -1,0 +1,86 @@
+{
+  "name": "ComputeEcon Daily Hybrid Cost-Drift & Market Index Slack Alert",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "trigger-daily-finops",
+      "name": "Daily 9AM FinOps Check",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "operation": "optimizeHybrid",
+        "modelId": "mistral-large-2",
+        "quantization": "fp8",
+        "promptTokens": 2000,
+        "outputTokens": 500,
+        "dailyRequests": 50000,
+        "peakConcurrency": 12,
+        "peakToAvgRatio": 3.0,
+        "mlopsOverhead": 1000,
+        "agentTurns": 1,
+        "reasoningTokenMultiplier": 1.0,
+        "enablePrefixCaching": true
+      },
+      "id": "computeecon-hybrid",
+      "name": "Solve Hybrid Baseline GPU + API Split",
+      "type": "n8n-nodes-computeecon.computeEcon",
+      "typeVersion": 1,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{$json.hybrid.savings_vs_best_pure_pct}}",
+              "operation": "largerEqual",
+              "value2": 10
+            }
+          ]
+        }
+      },
+      "id": "if-drift-savings",
+      "name": "Savings >= 10% Over Pure Stack?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [740, 300]
+    },
+    {
+      "parameters": {
+        "channel": "#ml-infra",
+        "text": "=:chart_with_downwards_trend: *ComputeEcon Cost-Drift Alert (`{{$json.model_id}}`)*\n*Hybrid Split:* `${{Math.round($json.hybrid.hybrid_monthly_cost_usd)}}/mo` (saves *{{$json.hybrid.savings_vs_best_pure_pct.toFixed(1)}}%* vs best pure option)\n*Pure API:* `${{Math.round($json.hybrid.pure_api_monthly_usd)}}/mo` | *Pure GPU:* `${{Math.round($json.hybrid.pure_self_host_monthly_usd)}}/mo`\n*Details:* {{$json.hybrid.explanation}}\n<https://computeecon.com/index/|Live AI Compute Price Index>"
+      },
+      "id": "slack-drift-alert",
+      "name": "Post Cost-Drift Alert to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [1000, 260]
+    }
+  ],
+  "connections": {
+    "Daily 9AM FinOps Check": {
+      "main": [[{ "node": "Solve Hybrid Baseline GPU + API Split", "type": "main", "index": 0 }]]
+    },
+    "Solve Hybrid Baseline GPU + API Split": {
+      "main": [[{ "node": "Savings >= 10% Over Pure Stack?", "type": "main", "index": 0 }]]
+    },
+    "Savings >= 10% Over Pure Stack?": {
+      "main": [[{ "node": "Post Cost-Drift Alert to Slack", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" }
+}

@@ -53,7 +53,11 @@ try {
     outputTokens: 500,
     dailyRequests: 30000,
     peakConcurrency: 8,
+    peakToAvgRatio: 2.5,
     mlopsOverhead: 1000,
+    agentTurns: 1,
+    reasoningTokenMultiplier: 1.0,
+    enablePrefixCaching: true,
   };
   const ctx = {
     getInputData: () => [{ json: {} }],
@@ -62,17 +66,34 @@ try {
       rapidApiHost: "computeecon-ai-gpu-llm-economics.p.rapidapi.com",
       customBaseUrl: `http://127.0.0.1:${port}`,
     }),
-    getNodeParameter: (name) => params[name],
+    getNodeParameter: (name, _idx, fallback) => (params[name] !== undefined ? params[name] : fallback),
   };
 
   const [out] = await node.execute.call(ctx);
   assert.equal(out.length, 1);
   assert.equal(out[0].json.model_id, "qwen3-235b-a22b");
   assert.ok(out[0].json.vram_tp1.total_vram_gb > 200);
-  // Also validate both JSON workflow templates parse cleanly
+  assert.ok(out[0].json.deploy_config.vllm_command.includes("vllm serve"));
+
+  // Test optimizeHybrid operation
+  params.operation = "optimizeHybrid";
+  params.modelId = "mistral-large-2";
+  params.dailyRequests = 50000;
+  params.peakToAvgRatio = 3.0;
+  const [hybridOut] = await node.execute.call(ctx);
+  assert.equal(hybridOut[0].json.model_id, "mistral-large-2");
+  assert.ok(hybridOut[0].json.hybrid.hybrid_monthly_cost_usd > 0);
+
+  // Test getMarketIndex operation
+  params.operation = "getMarketIndex";
+  const [idxOut] = await node.execute.call(ctx);
+  assert.equal(idxOut[0].json.models_tracked, 18);
+
+  // Validate all 3 JSON workflow templates parse cleanly
   JSON.parse(fs.readFileSync(path.resolve(__dirname, "../templates/ai-agency-auto-quoter.json"), "utf8"));
   JSON.parse(fs.readFileSync(path.resolve(__dirname, "../templates/weekly-gpu-price-drop-slack-alert.json"), "utf8"));
-  console.log("N8N COMMUNITY NODE & TEMPLATES E2E TEST PASSED!");
+  JSON.parse(fs.readFileSync(path.resolve(__dirname, "../templates/hybrid-cost-drift-slack-alert.json"), "utf8"));
+  console.log("N8N COMMUNITY NODE (6 OPS) & 3 TEMPLATES E2E TEST PASSED!");
 } finally {
   server.close();
 }

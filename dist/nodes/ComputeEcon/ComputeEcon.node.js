@@ -30,7 +30,12 @@ class ComputeEcon {
             {
               name: "Optimize Deployment & Break-Even",
               value: "optimizeDeployment",
-              action: "Rank cloud GPUs vs serverless APIs and solve break-even",
+              action: "Rank cloud GPUs vs serverless APIs, solve break-even & compile vLLM/SGLang configs",
+            },
+            {
+              name: "Optimize Hybrid Split (GPU + API Overflow)",
+              value: "optimizeHybrid",
+              action: "Solve optimal 24/7 baseline GPU + serverless API peak-spike overflow split",
             },
             {
               name: "Analyze Break-Even Only",
@@ -40,7 +45,12 @@ class ComputeEcon {
             {
               name: "Calculate VRAM",
               value: "calculateVram",
-              action: "Calculate exact Dense/MoE GQA/MLA VRAM breakdown",
+              action: "Calculate exact Dense/MoE GQA/MLA VRAM breakdown (including Blackwell NVFP4)",
+            },
+            {
+              name: "Get AI Compute Market Index",
+              value: "getMarketIndex",
+              action: "Fetch live aggregated GPU $/hr tiers and blended serverless API $/1M index",
             },
             {
               name: "List Supported Models",
@@ -57,7 +67,7 @@ class ComputeEcon {
           default: "llama-3.3-70b",
           required: true,
           displayOptions: {
-            show: { operation: ["optimizeDeployment", "analyzeBreakeven", "calculateVram"] },
+            show: { operation: ["optimizeDeployment", "optimizeHybrid", "analyzeBreakeven", "calculateVram"] },
           },
           description:
             "e.g. llama-4-scout, llama-3.3-70b, deepseek-v3, qwen3-235b-a22b, gpt-oss-120b, mistral-large-2",
@@ -68,6 +78,7 @@ class ComputeEcon {
           type: "options",
           options: [
             { name: "FP8", value: "fp8" },
+            { name: "NVFP4 (Blackwell 4-bit)", value: "nvfp4" },
             { name: "FP16", value: "fp16" },
             { name: "BF16", value: "bf16" },
             { name: "INT8", value: "int8" },
@@ -77,7 +88,7 @@ class ComputeEcon {
           ],
           default: "fp8",
           displayOptions: {
-            show: { operation: ["optimizeDeployment", "analyzeBreakeven", "calculateVram"] },
+            show: { operation: ["optimizeDeployment", "optimizeHybrid", "analyzeBreakeven", "calculateVram"] },
           },
         },
         {
@@ -85,28 +96,36 @@ class ComputeEcon {
           name: "promptTokens",
           type: "number",
           default: 2000,
-          displayOptions: { show: { operation: ["optimizeDeployment", "analyzeBreakeven"] } },
+          displayOptions: { show: { operation: ["optimizeDeployment", "optimizeHybrid", "analyzeBreakeven"] } },
         },
         {
           displayName: "Output Tokens",
           name: "outputTokens",
           type: "number",
           default: 500,
-          displayOptions: { show: { operation: ["optimizeDeployment", "analyzeBreakeven"] } },
+          displayOptions: { show: { operation: ["optimizeDeployment", "optimizeHybrid", "analyzeBreakeven"] } },
         },
         {
           displayName: "Daily Requests",
           name: "dailyRequests",
           type: "number",
           default: 25000,
-          displayOptions: { show: { operation: ["optimizeDeployment", "analyzeBreakeven"] } },
+          displayOptions: { show: { operation: ["optimizeDeployment", "optimizeHybrid", "analyzeBreakeven"] } },
         },
         {
           displayName: "Peak Concurrency",
           name: "peakConcurrency",
           type: "number",
           default: 8,
-          displayOptions: { show: { operation: ["optimizeDeployment", "analyzeBreakeven"] } },
+          displayOptions: { show: { operation: ["optimizeDeployment", "optimizeHybrid", "analyzeBreakeven"] } },
+        },
+        {
+          displayName: "Peak-to-Average Ratio",
+          name: "peakToAvgRatio",
+          type: "number",
+          default: 2.5,
+          description: "Diurnal peak-to-average traffic spike multiplier",
+          displayOptions: { show: { operation: ["optimizeDeployment", "optimizeHybrid", "analyzeBreakeven"] } },
         },
         {
           displayName: "Monthly MLOps Overhead (USD)",
@@ -114,7 +133,31 @@ class ComputeEcon {
           type: "number",
           default: 0,
           description: "Optional monthly SRE/DevOps labor added to self-hosted GPU TCO",
-          displayOptions: { show: { operation: ["optimizeDeployment", "analyzeBreakeven"] } },
+          displayOptions: { show: { operation: ["optimizeDeployment", "optimizeHybrid", "analyzeBreakeven"] } },
+        },
+        {
+          displayName: "Agent Turns per Task",
+          name: "agentTurns",
+          type: "number",
+          default: 1,
+          description: "Multi-turn agentic loop depth (1 = single turn; >1 models quadratic context growth)",
+          displayOptions: { show: { operation: ["optimizeDeployment", "optimizeHybrid", "analyzeBreakeven"] } },
+        },
+        {
+          displayName: "Reasoning Token Multiplier",
+          name: "reasoningTokenMultiplier",
+          type: "number",
+          default: 1.0,
+          description: "Hidden chain-of-thought output multiplier (e.g. 3.0 for DeepSeek-R1 / Qwen3 thinking)",
+          displayOptions: { show: { operation: ["optimizeDeployment", "optimizeHybrid", "analyzeBreakeven"] } },
+        },
+        {
+          displayName: "Enable vLLM Prefix Caching",
+          name: "enablePrefixCaching",
+          type: "boolean",
+          default: true,
+          description: "Enable Automatic Prefix Caching (APC) prefill speedup",
+          displayOptions: { show: { operation: ["optimizeDeployment", "optimizeHybrid", "analyzeBreakeven"] } },
         },
         {
           displayName: "Sequence Length",
@@ -170,7 +213,10 @@ class ComputeEcon {
       let method = "GET";
       let body;
 
-      if (operation === "calculateVram") {
+      if (operation === "getMarketIndex") {
+        path = "/v1/market/index";
+        method = "GET";
+      } else if (operation === "calculateVram") {
         path = "/v1/calc/vram";
         method = "POST";
         body = {
@@ -180,8 +226,17 @@ class ComputeEcon {
           concurrency: this.getNodeParameter("concurrency", i),
           tp_size: this.getNodeParameter("tpSize", i),
         };
-      } else if (operation === "optimizeDeployment" || operation === "analyzeBreakeven") {
-        path = operation === "optimizeDeployment" ? "/v1/optimize/deployment" : "/v1/breakeven";
+      } else if (
+        operation === "optimizeDeployment" ||
+        operation === "optimizeHybrid" ||
+        operation === "analyzeBreakeven"
+      ) {
+        path =
+          operation === "optimizeDeployment"
+            ? "/v1/optimize/deployment"
+            : operation === "optimizeHybrid"
+              ? "/v1/optimize/hybrid"
+              : "/v1/breakeven";
         method = "POST";
         body = {
           model_id: this.getNodeParameter("modelId", i),
@@ -190,7 +245,11 @@ class ComputeEcon {
           output_tokens: this.getNodeParameter("outputTokens", i),
           daily_requests: this.getNodeParameter("dailyRequests", i),
           peak_concurrency: this.getNodeParameter("peakConcurrency", i),
+          peak_to_avg_ratio: this.getNodeParameter("peakToAvgRatio", i, 2.5),
           mlops_overhead_monthly_usd: this.getNodeParameter("mlopsOverhead", i),
+          agent_turns: this.getNodeParameter("agentTurns", i, 1),
+          reasoning_token_multiplier: this.getNodeParameter("reasoningTokenMultiplier", i, 1.0),
+          enable_prefix_caching: this.getNodeParameter("enablePrefixCaching", i, true),
         };
       }
 
