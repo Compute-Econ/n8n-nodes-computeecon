@@ -1,7 +1,7 @@
 {
   "name": "n8n-nodes-computeecon",
   "version": "0.1.0",
-  "description": "Official n8n Community Node for ComputeEcon — deterministic AI GPU VRAM sizing and Self-Host vs. Serverless LLM API break-even automation.",
+  "description": "Official n8n Community Node for ComputeEcon: deterministic AI GPU VRAM sizing, Hybrid GPU+API split, and Serverless LLM break-even automation.",
   "keywords": [
     "n8n-community-node-package",
     "n8n",
@@ -16,7 +16,7 @@
   "homepage": "https://computeecon.com",
   "author": {
     "name": "Mansour Tlili",
-    "email": "tlilim551@gmail.com"
+    "email": "contact@computeecon.com"
   },
   "repository": {
     "type": "git",
