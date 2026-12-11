@@ -1,0 +1,194 @@
+{
+  "name": "Daily Hybrid GPU + LLM API Cost Savings Alert to Slack",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Daily hybrid GPU + LLM API savings alert\n\n### Who is this for\nML and platform teams with spiky LLM traffic. Often the cheapest setup is not API-only or GPU-only, but a small always-on GPU for baseline traffic with peaks overflowing to a pay-per-token API.\n\n### How it works\n1. Runs every day at 9 AM.\n2. Asks the ComputeEcon API for the optimal baseline GPU + API overflow split using live GPU and token prices.\n3. Only if the hybrid setup saves 10% or more versus the best single option, posts an alert to Slack. No noise otherwise.\n\n### Setup (5 min)\n1. Get a free RapidAPI key (100 calls/month, no card) at https://rapidapi.com/TLILIMansour/api/computeecon-ai-gpu-llm-economics\n2. Open the HTTP Request node, create a **Header Auth** credential:\n   - Name: `X-RapidAPI-Key`\n   - Value: your RapidAPI key\n3. Edit the JSON body (model, traffic, `peak_to_avg_ratio`).\n4. Connect Slack in the last node.\n\n### Customize\nChange the 10% threshold in the IF node, or log results to Google Sheets to track price drift over time. Web version: https://computeecon.com",
+        "width": 440,
+        "height": 660
+      },
+      "id": "Overview",
+      "name": "Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -460,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Solve the split\nEdit your workload in the JSON body.",
+        "width": 300,
+        "height": 360,
+        "color": 7
+      },
+      "id": "Step 1",
+      "name": "Step 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        180,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Alert only on real savings\nAdjust the threshold in the IF node.",
+        "width": 560,
+        "height": 360,
+        "color": 7
+      },
+      "id": "Step 2",
+      "name": "Step 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        520,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "t2-trigger",
+      "name": "Every Day at 9 AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://computeecon-ai-gpu-llm-economics.p.rapidapi.com/v1/optimize/hybrid",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-RapidAPI-Host",
+              "value": "computeecon-ai-gpu-llm-economics.p.rapidapi.com"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model_id\": \"mistral-large-2\",\n  \"quantization\": \"fp8\",\n  \"prompt_tokens\": 2000,\n  \"output_tokens\": 500,\n  \"daily_requests\": 50000,\n  \"peak_concurrency\": 12,\n  \"peak_to_avg_ratio\": 3.0,\n  \"mlops_overhead_monthly_usd\": 1000,\n  \"enable_prefix_caching\": true\n}",
+        "options": {}
+      },
+      "id": "t2-http",
+      "name": "Solve Hybrid GPU + API Split",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "savings-threshold",
+              "leftValue": "={{ $json.hybrid.savings_vs_best_pure_pct }}",
+              "rightValue": 10,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "t2-if",
+      "name": "Saves 10% or More?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        580,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "#ml-infra",
+          "mode": "name"
+        },
+        "text": "=*Hybrid GPU + API savings found: {{ $json.model_id }}*\n- Hybrid split: *${{ Math.round($json.hybrid.hybrid_monthly_cost_usd) }}/mo* (saves {{ $json.hybrid.savings_vs_best_pure_pct.toFixed(1) }}% vs the best single option)\n- API only: ${{ Math.round($json.hybrid.pure_api_monthly_usd) }}/mo | GPU only: ${{ Math.round($json.hybrid.pure_self_host_monthly_usd) }}/mo\n- {{ $json.hybrid.explanation }}\n<https://computeecon.com/index/|Live AI Compute Price Index>",
+        "otherOptions": {}
+      },
+      "id": "t2-slack",
+      "name": "Post Savings Alert to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        860,
+        280
+      ]
+    }
+  ],
+  "connections": {
+    "Every Day at 9 AM": {
+      "main": [
+        [
+          {
+            "node": "Solve Hybrid GPU + API Split",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Solve Hybrid GPU + API Split": {
+      "main": [
+        [
+          {
+            "node": "Saves 10% or More?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Saves 10% or More?": {
+      "main": [
+        [
+          {
+            "node": "Post Savings Alert to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

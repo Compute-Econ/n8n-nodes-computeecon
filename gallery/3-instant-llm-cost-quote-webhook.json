@@ -1,0 +1,140 @@
+{
+  "name": "Instant LLM Infrastructure Cost Quote via Webhook",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Instant LLM infrastructure cost quote via webhook\n\n### Who is this for\nAI agencies, consultants and internal platform teams who get asked \"what will it cost to run this model?\" and want a consistent, data-backed answer in seconds.\n\n### How it works\n1. A form, CRM or app sends a POST request with the client's model and expected traffic.\n2. The ComputeEcon API prices it against live GPU rental and LLM API rates.\n3. The webhook replies with a clean JSON quote: recommended setup, monthly cost, savings and a link to the full breakdown.\n\n### Setup (5 min)\n1. Get a free RapidAPI key (100 calls/month, no card) at https://rapidapi.com/TLILIMansour/api/computeecon-ai-gpu-llm-economics\n2. Open the HTTP Request node, create a **Header Auth** credential:\n   - Name: `X-RapidAPI-Key`\n   - Value: your RapidAPI key\n3. Activate the workflow and send a test request:\n`{\"model_id\": \"llama-3.3-70b\", \"daily_requests\": 25000, \"prompt_tokens\": 2000, \"output_tokens\": 500}`\n\n### Customize\nAdd your margin in the Code node, or send the quote by email or to your CRM. Web version: https://computeecon.com",
+        "width": 440,
+        "height": 680
+      },
+      "id": "Overview",
+      "name": "Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -460,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Receive and price\nMissing fields fall back to sensible defaults.",
+        "width": 520,
+        "height": 360,
+        "color": 7
+      },
+      "id": "Step 1",
+      "name": "Step 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -20,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Build the quote\nEdit the Code node to add your margin or branding.",
+        "width": 300,
+        "height": 360,
+        "color": 7
+      },
+      "id": "Step 2",
+      "name": "Step 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        540,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "llm-cost-quote",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "t3-webhook",
+      "name": "Receive Quote Request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "llm-cost-quote"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://computeecon-ai-gpu-llm-economics.p.rapidapi.com/v1/optimize/deployment",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-RapidAPI-Host",
+              "value": "computeecon-ai-gpu-llm-economics.p.rapidapi.com"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model_id: $json.body.model_id || 'llama-3.3-70b',\n  quantization: $json.body.quantization || 'fp8',\n  prompt_tokens: Number($json.body.prompt_tokens || 2000),\n  output_tokens: Number($json.body.output_tokens || 500),\n  daily_requests: Number($json.body.daily_requests || 25000),\n  peak_concurrency: Number($json.body.peak_concurrency || 8),\n  mlops_overhead_monthly_usd: Number($json.body.mlops_overhead_monthly_usd || 1500)\n}) }}",
+        "options": {}
+      },
+      "id": "t3-http",
+      "name": "Price Workload on Live GPU and API Rates",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nconst best = (d.ranked_options || [])[0] || {};\nreturn [{\n  json: {\n    model: d.model_id,\n    recommendation: d.breakeven?.current_winner,\n    summary: d.breakeven?.explanation,\n    monthly_savings_usd: Math.round(d.breakeven?.monthly_savings_usd || 0),\n    recommended_deployment: best.label,\n    estimated_monthly_cost_usd: Math.round(best.monthly_cost_usd || 0),\n    vllm_command: d.deploy_config?.vllm_command || null,\n    details_url: `https://computeecon.com/?model=${encodeURIComponent(d.model_id)}`\n  }\n}];"
+      },
+      "id": "t3-code",
+      "name": "Build Client Quote",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        600,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Receive Quote Request": {
+      "main": [
+        [
+          {
+            "node": "Price Workload on Live GPU and API Rates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Price Workload on Live GPU and API Rates": {
+      "main": [
+        [
+          {
+            "node": "Build Client Quote",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

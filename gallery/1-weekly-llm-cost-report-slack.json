@@ -1,0 +1,153 @@
+{
+  "name": "Weekly LLM API vs Self-Hosted GPU Cost Report to Slack",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Weekly LLM API vs self-hosted GPU cost report\n\n### Who is this for\nTeams paying for LLM inference who want to know, every week, whether a pay-per-token API or renting GPUs (vLLM / SGLang) is cheaper for their real traffic.\n\n### How it works\n1. Runs every Monday at 9 AM.\n2. Sends your workload (model, tokens, daily requests) to the ComputeEcon API, which prices it against live GPU rental rates (RunPod, Vast.ai, Lambda and others) and live API token prices.\n3. Posts the cheapest option, the monthly savings and a short explanation to Slack.\n\n### Setup (5 min)\n1. Get a free RapidAPI key (100 calls/month, no card) at https://rapidapi.com/TLILIMansour/api/computeecon-ai-gpu-llm-economics\n2. Open the HTTP Request node, create a **Header Auth** credential:\n   - Name: `X-RapidAPI-Key`\n   - Value: your RapidAPI key\n3. Edit the JSON body with your own model and traffic.\n4. Connect Slack in the last node and choose a channel.\n\n### Customize\nChange the schedule, or swap Slack for Email, Teams or Discord. Supported model IDs: `GET /v1/models`. Web version: https://computeecon.com",
+        "width": 440,
+        "height": 620
+      },
+      "id": "Overview",
+      "name": "Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -460,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Price your workload\nEdit `model_id`, tokens and `daily_requests` in the JSON body.",
+        "width": 300,
+        "height": 360,
+        "color": 7
+      },
+      "id": "Step 1",
+      "name": "Step 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        180,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Report\nFormats the result and posts it to your Slack channel.",
+        "width": 300,
+        "height": 360,
+        "color": 7
+      },
+      "id": "Step 2",
+      "name": "Step 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        520,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "t1-trigger",
+      "name": "Every Monday at 9 AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://computeecon-ai-gpu-llm-economics.p.rapidapi.com/v1/optimize/deployment",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-RapidAPI-Host",
+              "value": "computeecon-ai-gpu-llm-economics.p.rapidapi.com"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model_id\": \"deepseek-v3\",\n  \"quantization\": \"fp8\",\n  \"prompt_tokens\": 3000,\n  \"output_tokens\": 800,\n  \"daily_requests\": 35000,\n  \"peak_concurrency\": 12,\n  \"mlops_overhead_monthly_usd\": 1500\n}",
+        "options": {}
+      },
+      "id": "t1-http",
+      "name": "Compare API vs GPU Cost",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "#ml-infra",
+          "mode": "name"
+        },
+        "text": "=*Weekly LLM cost check: {{ $json.model_id }}*\n- Cheapest today: *{{ $json.breakeven.current_winner }}* (saves ${{ Math.round($json.breakeven.monthly_savings_usd) }}/mo)\n- Best option: {{ $json.ranked_options[0].label }} at *${{ Math.round($json.ranked_options[0].monthly_cost_usd) }}/mo*\n- {{ $json.breakeven.explanation }}\n<https://computeecon.com/|Open the full comparison>",
+        "otherOptions": {}
+      },
+      "id": "t1-slack",
+      "name": "Post Weekly Report to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        600,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Every Monday at 9 AM": {
+      "main": [
+        [
+          {
+            "node": "Compare API vs GPU Cost",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compare API vs GPU Cost": {
+      "main": [
+        [
+          {
+            "node": "Post Weekly Report to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
